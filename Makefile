@@ -1,4 +1,4 @@
-.PHONY: help test lint check deploy deploy-quick status logs logs-web backup run-api run-web
+.PHONY: help test lint check deploy deploy-quick status logs logs-web backup run-api run-web cli-status cli-reconcile cli-health
 
 help:
 	@echo "Available make commands for Margin Reconciler:"
@@ -11,6 +11,9 @@ help:
 	@echo "  make logs          Tail recent API logs on server"
 	@echo "  make logs-web      Tail recent Streamlit dashboard logs on server"
 	@echo "  make backup        Snapshot remote SQLite database and download locally"
+	@echo "  make cli-status    Show pipeline status on remote production database"
+	@echo "  make cli-reconcile Re-run reconciliation on remote production database"
+	@echo "  make cli-health    Verify database connection health on remote server"
 	@echo "  make run-api       Run local FastAPI development server on :8000"
 	@echo "  make run-web       Run local Streamlit dashboard on :8501"
 
@@ -39,6 +42,15 @@ logs-web:
 
 backup:
 	./deploy/remote.sh backup download
+
+cli-status:
+	./deploy/remote.sh cli status
+
+cli-reconcile:
+	./deploy/remote.sh cli reconcile
+
+cli-health:
+	./deploy/remote.sh cli health
 
 run-api:
 	uv run uvicorn reconciler_app.api.main:app --reload

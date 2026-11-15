@@ -7,6 +7,7 @@
 #   logs [api|web|tunnel]   View recent logs (use -f to follow, -n <lines> for count)
 #   backup [download]       Snapshot reconciler.db to ~/margin-reconciler/backups/ (optional download to ./backups/)
 #   restart [all|api|web]   Restart service(s) and verify health
+#   cli <args...>           Run reconciler-cli command remotely on server
 #   shell                   Open an interactive SSH session in ~/margin-reconciler
 set -euo pipefail
 
@@ -142,6 +143,20 @@ cmd_restart() {
   cmd_status
 }
 
+cmd_cli() {
+  if [ $# -lt 1 ]; then
+    log_err "Usage: $0 cli <subcommand> [options...]"
+    log_err "Examples:"
+    log_err "  $0 cli health"
+    log_err "  $0 cli status"
+    log_err "  $0 cli reconcile"
+    log_err "  $0 cli reconcile --from 2024-01-01 --to 2024-12-31"
+    exit 1
+  fi
+  log_info "Running reconciler-cli on $HOST: $*"
+  ssh "$HOST" "cd \"$REMOTE_DIR\" && .venv/bin/python -m reconciler_app.cli $*"
+}
+
 cmd_shell() {
   log_info "Connecting to $HOST in $REMOTE_DIR..."
   ssh -t "$HOST" "cd \"$REMOTE_DIR\" && bash --rcfile <(echo 'source .venv/bin/activate; export PS1=\"[reconciler-server \W]\$ \"')"
@@ -155,6 +170,7 @@ usage() {
   echo "  logs [api|web|tunnel]   View recent systemd logs (supports -f, -n 50, etc.)"
   echo "  backup [download]       Snapshot reconciler.db on server (download pulls locally)"
   echo "  restart [all|api|web]   Restart service(s) on server"
+  echo "  cli <args...>           Run reconciler-cli command remotely on server"
   echo "  shell                   Open interactive shell on server with .venv active"
   echo ""
   exit 1
@@ -180,6 +196,9 @@ main() {
       ;;
     restart)
       cmd_restart "$@"
+      ;;
+    cli)
+      cmd_cli "$@"
       ;;
     shell)
       cmd_shell "$@"

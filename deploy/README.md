@@ -62,6 +62,8 @@ Convenient management shortcuts without typing raw SSH commands:
 ./deploy/remote.sh logs tunnel         # Tail Cloudflare tunnel logs
 ./deploy/remote.sh backup              # Take immediate database snapshot on server
 ./deploy/remote.sh backup download     # Snapshot remote DB and pull to local ./backups/ (or: make backup)
+./deploy/remote.sh cli status          # Run headless status check on remote database
+./deploy/remote.sh cli reconcile       # Run headless reconciliation on remote database
 ./deploy/remote.sh restart all         # Restart API and Web services with health check
 ./deploy/remote.sh shell               # Open SSH shell inside app dir with .venv active
 ```
