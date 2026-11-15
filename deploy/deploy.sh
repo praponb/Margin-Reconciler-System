@@ -220,7 +220,7 @@ main() {
     log_ok "Services restarted non-interactively via sudoers."
   else
     log_info "Bouncing service processes to trigger systemd auto-restart..."
-    ssh "$HOST" "pkill -u prapon -f 'margin-reconciler.*uvicorn' || true; pkill -u prapon -f 'margin-reconciler.*streamlit' || true"
+    ssh "$HOST" "pkill -u prapon -f 'margin-reconciler.*uvicorn' || true; pkill -u prapon -f 'margin-reconciler.*streamlit' || true" 2>/dev/null || true
     sleep 6
     log_ok "Services revived by systemd."
   fi
