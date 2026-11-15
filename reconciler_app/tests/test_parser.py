@@ -115,3 +115,45 @@ def test_product_master_upload(fixture_bytes):
     df = parse_simple_table(fixture_bytes("products.csv"), "PRODUCT_MASTER")
     assert df.columns == ["internal_sku", "product_name", "cogs_amount", "packaging_cost"]
     assert df.height == 4
+
+
+def test_calibrated_shopee_aliases():
+    # Test alternative 2026 header variants for Shopee Order
+    csv_data = (
+        "Order SN,Order Paid Time,สถานะคำสั่งซื้อ,Parent SKU,จำนวน,ราคาตั้งต้น,ราคาขายสุทธิ,Total Amount\n"
+        "SP-2026-001,2026-11-01 12:00,Completed,SKU-A,1,100,100,100\n"
+    )
+    batch = parse(csv_data.encode("utf-8"), "shopee_alt.csv")
+    assert batch.report_type == "SHOPEE_ORDER"
+    assert batch.orders["channel_order_id"][0] == "SP-2026-001"
+    assert batch.items["channel_sku"][0] == "SKU-A"
+
+
+def test_calibrated_lazada_settlement_aliases():
+    # Test alternative Lazada fee bucket names
+    csv_data = (
+        "Order No.,Payout Date,Fee Name,Amount\n"
+        "LZ-999,2026-11-05,Item Price Credit,500\n"
+        "LZ-999,2026-11-05,Commission,-25\n"
+        "LZ-999,2026-11-05,Shipping Fee Subsidy (by Lazada),-10\n"
+        "LZ-999,2026-11-05,Lazada Co-Fund Voucher,15\n"
+    )
+    batch = parse(csv_data.encode("utf-8"), "lazada_alt.csv")
+    assert batch.report_type == "LAZADA_SETTLEMENT"
+    s = batch.settlements.row(0, named=True)
+    assert s["commission_fee"] == 25.0
+    assert s["service_fee"] == 10.0
+    assert s["voucher_platform_subsidy"] == 15.0
+
+
+def test_calibrated_tiktok_aliases():
+    # Test alternative TikTok Order & Settlement headers
+    order_data = (
+        "Order ID,Created Time(UTC+7),Order Substatus,Seller SKU ID,Quantity,SKU Original Price,"
+        "SKU Subtotal After Discount,Order Total Amount\n"
+        "TT-101,2026-11-02 08:30,To Ship,SKU-B,2,200,400,400\n"
+    )
+    batch = parse(order_data.encode("utf-8"), "tiktok_alt.csv")
+    assert batch.report_type == "TIKTOK_ORDER"
+    assert batch.orders["channel_order_id"][0] == "TT-101"
+    assert batch.items["quantity"][0] == 2
