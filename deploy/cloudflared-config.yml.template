@@ -1,0 +1,8 @@
+tunnel: __TUNNEL_ID__
+credentials-file: /etc/cloudflared-reconciler/__TUNNEL_ID__.json
+
+ingress:
+  # Streamlit dashboard. The API on 127.0.0.1:8010 stays private.
+  - hostname: reconciler.praponb.com
+    service: http://127.0.0.1:8501
+  - service: http_status:404

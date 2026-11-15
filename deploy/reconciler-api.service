@@ -1,0 +1,14 @@
+[Unit]
+Description=Margin Reconciler API (FastAPI on 127.0.0.1:8010)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=prapon
+WorkingDirectory=/home/prapon/margin-reconciler
+ExecStart=/home/prapon/margin-reconciler/.venv/bin/uvicorn reconciler_app.api.main:app --host 127.0.0.1 --port 8010
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

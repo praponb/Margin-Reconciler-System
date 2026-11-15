@@ -1,0 +1,14 @@
+[Unit]
+Description=Margin Reconciler dashboard (Streamlit on 127.0.0.1:8501)
+After=network-online.target reconciler-api.service
+Wants=reconciler-api.service
+
+[Service]
+User=prapon
+WorkingDirectory=/home/prapon/margin-reconciler
+ExecStart=/home/prapon/margin-reconciler/.venv/bin/streamlit run reconciler_app/app.py --server.address 127.0.0.1 --server.port 8501 --server.headless true --browser.gatherUsageStats false
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
