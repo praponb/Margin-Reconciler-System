@@ -1,0 +1,12 @@
+[Unit]
+Description=Cloudflare Tunnel reconciler (reconciler.praponb.com)
+After=network-online.target reconciler-web.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/cloudflared --no-autoupdate --config /etc/cloudflared-reconciler/config.yml tunnel run --protocol http2
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
