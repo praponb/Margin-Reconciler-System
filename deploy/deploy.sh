@@ -218,18 +218,8 @@ main() {
   log_info "Restarting reconciler-api and reconciler-web..."
   if ssh "$HOST" "sudo -n systemctl restart reconciler-api reconciler-web" 2>/dev/null; then
     log_ok "Services restarted non-interactively via sudoers."
-  elif [ -t 0 ] && [ -t 1 ]; then
-    log_info "Attempting interactive sudo restart..."
-    if ssh -t "$HOST" "sudo systemctl restart reconciler-api reconciler-web" 2>/dev/null; then
-      log_ok "Services restarted via sudo."
-    else
-      log_warn "Sudo restart failed; bouncing service processes to trigger systemd auto-restart..."
-      ssh "$HOST" "pkill -u prapon -f 'margin-reconciler.*uvicorn' || true; pkill -u prapon -f 'margin-reconciler.*streamlit' || true"
-      sleep 6
-      log_ok "Services revived by systemd."
-    fi
   else
-    log_info "Non-interactive environment: bouncing service processes to trigger systemd auto-restart..."
+    log_info "Bouncing service processes to trigger systemd auto-restart..."
     ssh "$HOST" "pkill -u prapon -f 'margin-reconciler.*uvicorn' || true; pkill -u prapon -f 'margin-reconciler.*streamlit' || true"
     sleep 6
     log_ok "Services revived by systemd."
