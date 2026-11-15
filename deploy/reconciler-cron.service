@@ -1,0 +1,12 @@
+[Unit]
+Description=Margin Reconciler Automated Reconciliation Job
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=prapon
+WorkingDirectory=/home/prapon/margin-reconciler
+ExecStart=/home/prapon/margin-reconciler/.venv/bin/python -m reconciler_app.cli reconcile
+StandardOutput=journal
+StandardError=journal

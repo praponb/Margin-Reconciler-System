@@ -64,6 +64,9 @@ Convenient management shortcuts without typing raw SSH commands:
 ./deploy/remote.sh backup download     # Snapshot remote DB and pull to local ./backups/ (or: make backup)
 ./deploy/remote.sh cli status          # Run headless status check on remote database
 ./deploy/remote.sh cli reconcile       # Run headless reconciliation on remote database
+./deploy/remote.sh cron status         # Check automated daily reconciliation cron job
+./deploy/remote.sh cron install        # Install daily 02:00 reconciliation cron on server
+./deploy/remote.sh cron uninstall      # Remove automated reconciliation cron job
 ./deploy/remote.sh restart all         # Restart API and Web services with health check
 ./deploy/remote.sh shell               # Open SSH shell inside app dir with .venv active
 ```

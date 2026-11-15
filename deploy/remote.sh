@@ -157,6 +157,51 @@ cmd_cli() {
   ssh "$HOST" "cd \"$REMOTE_DIR\" && .venv/bin/python -m reconciler_app.cli $*"
 }
 
+cmd_cron() {
+  local subcmd="${1:-status}"
+  local cron_marker="# Margin-Reconciler: Daily automated reconciliation at 02:00"
+  local cron_line="0 2 * * * PATH=/usr/local/bin:/usr/bin:/bin; cd $REMOTE_DIR && .venv/bin/python -m reconciler_app.cli reconcile >> logs/cron.log 2>&1  $cron_marker"
+
+  case "$subcmd" in
+    install)
+      log_info "Installing daily reconciliation cron on $HOST (runs at 02:00 BKK)..."
+      ssh "$HOST" bash -c "'
+        mkdir -p \"$REMOTE_DIR/logs\"
+        (crontab -l 2>/dev/null | grep -v \"Margin-Reconciler\" || true; echo \"$cron_line\") | crontab -
+        echo \"Cron job registered successfully:\"
+        crontab -l | grep \"Margin-Reconciler\"
+      '"
+      log_ok "Automated cron installed."
+      ;;
+    uninstall)
+      log_info "Removing daily reconciliation cron from $HOST..."
+      ssh "$HOST" bash -c "'
+        (crontab -l 2>/dev/null | grep -v \"Margin-Reconciler\" || true) | crontab -
+        echo \"Margin-Reconciler cron entry removed.\"
+      '"
+      log_ok "Cron uninstalled."
+      ;;
+    status)
+      log_info "Checking cron job on $HOST..."
+      ssh "$HOST" bash -c "'
+        echo -e \"${BOLD}Active User Crontab Entry:${RESET}\"
+        crontab -l 2>/dev/null | grep --color=auto \"Margin-Reconciler\" || echo \"No Margin-Reconciler cron job currently active.\"
+        echo \"\"
+        if [ -f \"$REMOTE_DIR/logs/cron.log\" ]; then
+          echo -e \"${BOLD}Recent Cron Log Output ($REMOTE_DIR/logs/cron.log):${RESET}\"
+          tail -n 15 \"$REMOTE_DIR/logs/cron.log\"
+        else
+          echo \"No cron log file ($REMOTE_DIR/logs/cron.log) yet.\"
+        fi
+      '"
+      ;;
+    *)
+      log_err "Unknown cron subcommand '\''$subcmd'\''. Choose from: status, install, uninstall."
+      exit 1
+      ;;
+  esac
+}
+
 cmd_shell() {
   log_info "Connecting to $HOST in $REMOTE_DIR..."
   ssh -t "$HOST" "cd \"$REMOTE_DIR\" && bash --rcfile <(echo 'source .venv/bin/activate; export PS1=\"[reconciler-server \W]\$ \"')"
@@ -171,6 +216,7 @@ usage() {
   echo "  backup [download]       Snapshot reconciler.db on server (download pulls locally)"
   echo "  restart [all|api|web]   Restart service(s) on server"
   echo "  cli <args...>           Run reconciler-cli command remotely on server"
+  echo "  cron [install|status|uninstall] Manage daily automated reconciliation cron"
   echo "  shell                   Open interactive shell on server with .venv active"
   echo ""
   exit 1
@@ -199,6 +245,9 @@ main() {
       ;;
     cli)
       cmd_cli "$@"
+      ;;
+    cron)
+      cmd_cron "$@"
       ;;
     shell)
       cmd_shell "$@"

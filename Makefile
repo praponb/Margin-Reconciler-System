@@ -1,4 +1,4 @@
-.PHONY: help test lint check deploy deploy-quick status logs logs-web backup run-api run-web cli-status cli-reconcile cli-health
+.PHONY: help test lint check deploy deploy-quick status logs logs-web backup run-api run-web cli-status cli-reconcile cli-health cron-status cron-install cron-uninstall
 
 help:
 	@echo "Available make commands for Margin Reconciler:"
@@ -14,6 +14,9 @@ help:
 	@echo "  make cli-status    Show pipeline status on remote production database"
 	@echo "  make cli-reconcile Re-run reconciliation on remote production database"
 	@echo "  make cli-health    Verify database connection health on remote server"
+	@echo "  make cron-status   Check automated daily reconciliation cron job"
+	@echo "  make cron-install  Install automated daily reconciliation cron job on server"
+	@echo "  make cron-uninstall Remove automated reconciliation cron job"
 	@echo "  make run-api       Run local FastAPI development server on :8000"
 	@echo "  make run-web       Run local Streamlit dashboard on :8501"
 
@@ -51,6 +54,15 @@ cli-reconcile:
 
 cli-health:
 	./deploy/remote.sh cli health
+
+cron-status:
+	./deploy/remote.sh cron status
+
+cron-install:
+	./deploy/remote.sh cron install
+
+cron-uninstall:
+	./deploy/remote.sh cron uninstall
 
 run-api:
 	uv run uvicorn reconciler_app.api.main:app --reload

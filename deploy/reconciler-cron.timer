@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Margin Reconciliation Trigger (02:00 BKK)
+After=network.target
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
