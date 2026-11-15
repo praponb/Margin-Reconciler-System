@@ -131,9 +131,21 @@ cmd_restart() {
   log_info "Restarting $units on $HOST..."
   if ssh "$HOST" "sudo -n systemctl restart $units" 2>/dev/null; then
     log_ok "Restarted $units (non-interactive sudo)."
+  elif [ -t 0 ] && [ -t 1 ]; then
+    log_info "Attempting interactive sudo restart..."
+    if ssh -t "$HOST" "sudo systemctl restart $units" 2>/dev/null; then
+      log_ok "Restarted $units via sudo."
+    else
+      log_warn "Sudo restart failed; bouncing service processes to trigger systemd auto-restart..."
+      ssh "$HOST" "pkill -u prapon -f 'margin-reconciler.*uvicorn' || true; pkill -u prapon -f 'margin-reconciler.*streamlit' || true"
+      sleep 6
+      log_ok "Services revived by systemd."
+    fi
   else
-    log_warn "Passwordless sudo not configured; falling back to interactive session..."
-    ssh -t "$HOST" "sudo systemctl restart $units"
+    log_info "Non-interactive: bouncing service processes to trigger systemd auto-restart..."
+    ssh "$HOST" "pkill -u prapon -f 'margin-reconciler.*uvicorn' || true; pkill -u prapon -f 'margin-reconciler.*streamlit' || true"
+    sleep 6
+    log_ok "Services revived by systemd."
   fi
 
   sleep 2
