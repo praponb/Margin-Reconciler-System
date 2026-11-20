@@ -11,3 +11,7 @@ dist/
 
 # Generated mock data (reconciler_app/tests/make_mock_data.py)
 mock_data/
+
+# Local database backups and staged tunnel credentials
+backups/
+deploy/.tunnel/

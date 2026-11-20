@@ -8,9 +8,14 @@ set -euo pipefail
 APP_DIR=/home/prapon/margin-reconciler
 DEPLOY="$APP_DIR/deploy"
 CF_DIR=/etc/cloudflared-reconciler
+BACKUPS_DIR="$APP_DIR/backups"
 
 [[ $EUID -eq 0 ]] || { echo "Run with sudo." >&2; exit 1; }
 
+# Ensure backups directory exists
+install -d -m 750 -o prapon -g prapon "$BACKUPS_DIR"
+
+# Stage Cloudflare tunnel credentials if provided
 shopt -s nullglob
 creds=("$DEPLOY"/.tunnel/*.json)
 if [[ ${#creds[@]} -ne 1 ]]; then
@@ -29,6 +34,14 @@ else
   echo "Tunnel $tunnel_id configured in $CF_DIR."
 fi
 
+# Install sudoers rule for passwordless restarts
+if [[ -f "$DEPLOY/sudoers-reconciler" ]]; then
+  install -m 440 -o root -g root "$DEPLOY/sudoers-reconciler" "/etc/sudoers.d/reconciler"
+  visudo -c -f "/etc/sudoers.d/reconciler"
+  echo "Passwordless sudo rule installed in /etc/sudoers.d/reconciler."
+fi
+
+# Install systemd services
 for unit in reconciler-api reconciler-web cloudflared-reconciler; do
   install -m 644 "$DEPLOY/$unit.service" "/etc/systemd/system/$unit.service"
 done

@@ -1,0 +1,9 @@
+# Allow user prapon to restart and manage Margin Reconciler systemd services without password prompt.
+prapon ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart reconciler-api reconciler-web cloudflared-reconciler, \
+                           /usr/bin/systemctl restart reconciler-api reconciler-web, \
+                           /usr/bin/systemctl restart reconciler-api, \
+                           /usr/bin/systemctl restart reconciler-web, \
+                           /usr/bin/systemctl restart cloudflared-reconciler, \
+                           /usr/bin/systemctl stop reconciler-api reconciler-web cloudflared-reconciler, \
+                           /usr/bin/systemctl start reconciler-api reconciler-web cloudflared-reconciler, \
+                           /usr/bin/systemctl is-active reconciler-api reconciler-web cloudflared-reconciler

@@ -39,11 +39,24 @@ Settings come from environment variables or `.env`; see `.env.example`.
 ## Tests
 
 ```bash
-uv run pytest                    # 92 tests, in-memory SQLite (includes rendering every UI page)
-uv run ruff check .
+make test                         # or: uv run pytest (92 tests, in-memory SQLite)
+make lint                         # or: uv run ruff check .
 TEST_DATABASE_URL=postgresql+psycopg://reconciler:reconciler@localhost:5432/reconciler uv run pytest
 uv run python -m reconciler_app.tests.make_fixtures      # regenerate the synthetic exports
 ```
+
+## Deployment
+
+The app is deployed to an Ubuntu server behind a Cloudflare Tunnel at **https://reconciler.praponb.com**.
+
+```bash
+make deploy                       # full release: pre-flight checks, DB backup, sync, restart & healthcheck
+make status                       # check remote service status and API health
+make logs                         # tail remote API logs
+make backup                       # snapshot remote database and download locally
+```
+
+See [deploy/README.md](deploy/README.md) for full configuration, CLI options, and operational details.
 
 ## How it works
 
