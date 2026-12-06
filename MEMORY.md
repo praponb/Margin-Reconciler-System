@@ -96,15 +96,16 @@ Files (CSV/XLSX) ──▶ SHA-256 Check ──▶ Sniffer (core/sniffer.py)
 
 ### Completed on 2026-12-06
 * [x] Wide-format settlement sign handling (`core/parser.py`): signed credits & negated cost columns (rebates/reversals preserved).
-* [x] SQLite `WAL` + `busy_timeout=5000` in `db/connection.py` and WAL-safe `sqlite3.Connection.backup()` in `deploy/deploy.sh` & `deploy/remote.sh`.
+* [x] SQLite `WAL` + `busy_timeout=5000` in `db/connection.py` (verified `('wal',)` live on production DB) and WAL-safe `sqlite3.Connection.backup()` in `deploy/deploy.sh` & `deploy/remote.sh`.
 * [x] UI product deletion sync (`views/2_products.py`, `ui_client.py`) and SKU mapping edit/delete CRUD (`DELETE /sku-mappings/{mapping_id}`).
 * [x] Pipeline staleness tracking on product/SKU master-data changes (`MASTER_DATA` stage in `pipeline_runs`).
 * [x] Multi-sheet XLSX detection (`core/sniffer.py`) and `RETURNED_REFUNDED` order handling (`core/engine.py`).
 * [x] SQL-aggregated `/margins/analytics`, `/margins/unmapped-skus`, and `/margins/payout-audit` endpoints (eliminating the 5,000-row cap and auditing `net_payout_amount` / `voucher_platform_subsidy`).
 * [x] UI upgrades: full margins CSV export, `order_id` filter & detail pagination, lazy exceptions CSV export, bounded page numbers, Payout Variance Audit tab, and `PRODUCTION_MODE` + `API_KEY` hardening.
-* [x] Infra & CI hardening: PostgreSQL 16 CI job, CLI auto-migration, `remote.sh` targeted restart fallback + `logs cron`, `install-root.sh --enable-timer`, `README.md` update, and unused `openpyxl` removed.
+* [x] Infra & CI hardening: PostgreSQL 16 CI job (verified passing), CLI auto-migration, `remote.sh` targeted restart fallback + `logs cron`, `install-root.sh --enable-timer`, `README.md` update, and unused `openpyxl` removed.
+* [x] Deployed to Ubuntu (`prapon@192.168.1.49`, WAL-safe backup `reconciler_20261206_153813.db`), enabled `PRODUCTION_MODE=true` in `/home/prapon/margin-reconciler/.env`, and verified all 3 systemd services, `:8010/health`, `/margins/analytics` (1,527 lines), WAL mode, and `https://reconciler.praponb.com`.
 
 ### Remaining Operational / External Items
 * [ ] **Validate against real Seller Center exports**: Verify `core/canonical_mapping.py` aliases & fee buckets against real Shopee, Lazada, and TikTok Shop exports (currently tested on synthetic fixtures).
-* [ ] **Deploy latest code & configure server**: Run `make deploy`, set `PRODUCTION_MODE=true` (and optional `API_KEY`) in `/home/prapon/margin-reconciler/.env`, and run `sudo bash /home/prapon/margin-reconciler/deploy/install-root.sh` on `192.168.1.49` to install `/etc/sudoers.d/reconciler` (and optionally `--enable-timer` after uninstalling user crontab).
+* [ ] **One-time sudoers setup on server**: Run `sudo bash /home/prapon/margin-reconciler/deploy/install-root.sh` on `192.168.1.49` to install `/etc/sudoers.d/reconciler` (and optionally `--enable-timer` after uninstalling user crontab; optionally add `API_KEY` to `.env`).
 * [ ] **Optional future enhancements**: Automated ingestion (inbox watcher or marketplace API sync) and migrating production from SQLite to PostgreSQL (with `fact_sku_margins` partitioning if volume grows).
