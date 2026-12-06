@@ -157,3 +157,21 @@ def test_calibrated_tiktok_aliases():
     assert batch.report_type == "TIKTOK_ORDER"
     assert batch.orders["channel_order_id"][0] == "TT-101"
     assert batch.items["quantity"][0] == 2
+
+
+def test_wide_settlement_preserves_credit_signs_and_fee_rebates():
+    csv_data = (
+        "Order ID,Payout Completed Date,Commission Fee,Transaction Fee,Service Fee,"
+        "Shipping Fee Paid by Buyer,Actual Shipping Fee,Shopee Voucher,Total Released Amount\n"
+        "SP-REBATE-1,2026-11-05,-20.00,-5.00,-4.00,30.00,-30.00,15.00,186.00\n"
+        "SP-REBATE-1,2026-11-05,5.00,0.00,0.00,-10.00,0.00,-5.00,-10.00\n"
+    )
+    batch = parse(csv_data.encode("utf-8"), "shopee_rebate.csv")
+    s = batch.settlements.row(0, named=True)
+    # -20 fee (+20 cost) + +5 rebate (-5 cost) = 15 net commission cost
+    assert s["commission_fee"] == pytest.approx(15.0)
+    # Credits preserve sign: 30 + (-10) = 20, 15 + (-5) = 10
+    assert s["shipping_fee_paid_by_buyer"] == pytest.approx(20.0)
+    assert s["voucher_platform_subsidy"] == pytest.approx(10.0)
+    assert s["actual_shipping_fee_charged"] == pytest.approx(30.0)
+    assert s["net_payout_amount"] == pytest.approx(176.0)

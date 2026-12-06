@@ -60,6 +60,39 @@ def _run_dict(r: PipelineRun) -> dict:
     }
 
 
+def log_master_data_change(
+    session: Session, merchant_id: uuid.UUID, action: str, rows: int, message: str | None = None
+) -> None:
+    """Log product COGS or SKU mapping changes so pipeline freshness detects stale margins."""
+    now = datetime.now(UTC)
+    repo.record_run(
+        session,
+        merchant_id=merchant_id,
+        stage="MASTER_DATA",
+        status="ok",
+        started_at=now,
+        finished_at=now,
+        duration_ms=0,
+        report_type=action,
+        rows=rows,
+        message=message,
+        details={"action": action},
+    )
+
+
+def _stale_reason(last_ok: PipelineRun | None, files_since: int, master_changes_since: int) -> str:
+    if last_ok is None:
+        return "No reconcile run recorded yet: run it to confirm results are current"
+    parts = []
+    if files_since:
+        parts.append(f"{files_since} file(s) uploaded")
+    if master_changes_since:
+        parts.append(f"{master_changes_since} product/SKU change(s)")
+    if parts:
+        return f"Needs a re-run: {' and '.join(parts)} since the last reconcile"
+    return "Up to date"
+
+
 def pipeline_status(session: Session, merchant_id: uuid.UUID, history: int = 50) -> dict:
     mid = merchant_id
 
@@ -167,6 +200,7 @@ def pipeline_status(session: Session, merchant_id: uuid.UUID, history: int = 50)
         .limit(1)
     )
     files_since = 0
+    master_changes_since = 0
     if last_ok:
         # Compare against the run log: both timestamps are written by the app in the same format.
         files_since = (
@@ -182,9 +216,22 @@ def pipeline_status(session: Session, merchant_id: uuid.UUID, history: int = 50)
             )
             or 0
         )
+        master_changes_since = (
+            session.scalar(
+                select(func.count())
+                .select_from(PipelineRun)
+                .where(
+                    PipelineRun.merchant_id == mid,
+                    PipelineRun.stage == "MASTER_DATA",
+                    PipelineRun.status == "ok",
+                    PipelineRun.started_at > last_ok.started_at,
+                )
+            )
+            or 0
+        )
     # Without a logged reconcile run (e.g. data reconciled before run logging existed) we can't
     # prove the results are current, so ask for a re-run.
-    stale = bool(files_ingested) and (last_ok is None or files_since > 0)
+    stale = bool(files_ingested) and (last_ok is None or files_since > 0 or master_changes_since > 0)
 
     failure_filter = [
         PipelineRun.merchant_id == mid,
@@ -244,11 +291,7 @@ def pipeline_status(session: Session, merchant_id: uuid.UUID, history: int = 50)
             "detail": (
                 "Not run yet"
                 if not mart_rows
-                else "No reconcile run recorded yet: run it to confirm results are current"
-                if last_ok is None
-                else f"Needs a re-run: {files_since} file(s) uploaded since the last reconcile"
-                if stale
-                else "Up to date"
+                else _stale_reason(last_ok, files_since, master_changes_since)
             ),
         },
     ]
@@ -272,6 +315,7 @@ def pipeline_status(session: Session, merchant_id: uuid.UUID, history: int = 50)
             "last_run": _run_dict(last_ok) if last_ok else None,
             "last_ingest_at": _local(last_ingest),
             "files_since_last_run": files_since,
+            "master_changes_since_last_run": master_changes_since,
             "stale": stale,
             "status_counts": {s: mart_counts.get(s, 0) for s in STATUSES},
         },

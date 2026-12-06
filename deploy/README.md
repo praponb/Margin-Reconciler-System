@@ -18,6 +18,9 @@ The server's `.env`:
 DATABASE_URL=sqlite:////home/prapon/margin-reconciler/reconciler.db
 API_BASE_URL=http://127.0.0.1:8010
 LOCAL_TIMEZONE=Asia/Bangkok
+PRODUCTION_MODE=true
+# Optional shared secret between Streamlit and FastAPI:
+# API_KEY=<random-secret>
 ```
 
 ---
@@ -60,6 +63,7 @@ Convenient management shortcuts without typing raw SSH commands:
 ./deploy/remote.sh logs api            # Tail API logs (or: make logs)
 ./deploy/remote.sh logs web            # Tail Streamlit dashboard logs (or: make logs-web)
 ./deploy/remote.sh logs tunnel         # Tail Cloudflare tunnel logs
+./deploy/remote.sh logs cron           # Tail daily reconciliation cron logs
 ./deploy/remote.sh backup              # Take immediate database snapshot on server
 ./deploy/remote.sh backup download     # Snapshot remote DB and pull to local ./backups/ (or: make backup)
 ./deploy/remote.sh cli status          # Run headless status check on remote database
@@ -78,7 +82,7 @@ Convenient management shortcuts without typing raw SSH commands:
 To allow the deploy script to restart services completely non-interactively without typing your sudo password:
 
 ```bash
-# On the server (run once with sudo):
+# On the server (run once with sudo; pass --enable-timer to switch from user crontab to systemd timer):
 sudo bash /home/prapon/margin-reconciler/deploy/install-root.sh
 ```
 This installs `/etc/sudoers.d/reconciler` allowing `prapon` to restart only `reconciler-api`, `reconciler-web`, and `cloudflared-reconciler`.

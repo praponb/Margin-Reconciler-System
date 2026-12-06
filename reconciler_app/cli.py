@@ -16,10 +16,22 @@ from datetime import date
 from pathlib import Path
 
 from reconciler_app.core.config import get_settings
-from reconciler_app.db.connection import get_engine, session_scope
+from reconciler_app.db.connection import get_engine, run_migrations, session_scope
 from reconciler_app.services.ingestion import ingest_file
 from reconciler_app.services.pipeline import pipeline_status
 from reconciler_app.services.reconciliation import reconcile
+
+
+def _ensure_migrated() -> None:
+    """Run Alembic migrations on file-backed/network DBs when auto_migrate is enabled."""
+    settings = get_settings()
+    if not settings.auto_migrate:
+        return
+    engine = get_engine()
+    url = str(engine.url)
+    if url.startswith("sqlite") and (":memory:" in url or url in ("sqlite://", "sqlite+pysqlite://")):
+        return
+    run_migrations(settings.database_url)
 
 
 def _parse_merchant(value: str | None) -> uuid.UUID:
@@ -56,6 +68,7 @@ def cmd_health(_args: argparse.Namespace) -> int:
 
 
 def cmd_reconcile(args: argparse.Namespace) -> int:
+    _ensure_migrated()
     merchant_id = _parse_merchant(args.merchant_id)
     date_from = _parse_date(args.date_from)
     date_to = _parse_date(args.date_to)
@@ -80,6 +93,7 @@ def cmd_reconcile(args: argparse.Namespace) -> int:
 
 
 def cmd_status(args: argparse.Namespace) -> int:
+    _ensure_migrated()
     merchant_id = _parse_merchant(args.merchant_id)
     with session_scope() as session:
         data = pipeline_status(session, merchant_id, history=args.history)
@@ -111,6 +125,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_ingest(args: argparse.Namespace) -> int:
+    _ensure_migrated()
     merchant_id = _parse_merchant(args.merchant_id)
     files = [Path(f) for f in args.files]
 

@@ -98,3 +98,19 @@ def test_cli_invalid_merchant():
 def test_cli_ingest_missing_file():
     with pytest.raises(SystemExit):
         cli.main(["ingest", "non_existent_file.csv", "-m", MID])
+
+
+def test_cli_auto_migrates_fresh_file_database(tmp_path, monkeypatch, capsys):
+    from reconciler_app.core.config import Settings
+    from reconciler_app.db.connection import make_engine
+
+    db_url = f"sqlite:///{tmp_path / 'fresh_cli.db'}"
+    engine = make_engine(db_url)
+    try:
+        monkeypatch.setattr(cli, "get_settings", lambda: Settings(database_url=db_url, auto_migrate=True))
+        monkeypatch.setattr(cli, "get_engine", lambda *_: engine)
+        cli.main(["status", "-m", MID])
+        captured = capsys.readouterr()
+        assert f"Pipeline Status for Merchant {MID}" in captured.out
+    finally:
+        engine.dispose()

@@ -7,6 +7,9 @@ import polars as pl
 from reconciler_app.core.canonical_mapping import (
     CANCELLED_STATUS_KEYWORDS,
     LAZADA_FEE_LOOKUP,
+    RETURN_REFUND_STATUS_KEYWORDS,
+    SETTLEMENT_COST_FIELDS,
+    SETTLEMENT_CREDIT_FIELDS,
     SETTLEMENT_FEE_FIELDS,
     normalize_header,
 )
@@ -71,6 +74,11 @@ def is_cancelled(status_col: str = "order_status") -> pl.Expr:
     return pl.any_horizontal([lowered.str.contains(k, literal=True) for k in CANCELLED_STATUS_KEYWORDS])
 
 
+def is_returned(status_col: str = "order_status") -> pl.Expr:
+    lowered = pl.col(status_col).cast(pl.Utf8).fill_null("").str.to_lowercase()
+    return pl.any_horizontal([lowered.str.contains(k, literal=True) for k in RETURN_REFUND_STATUS_KEYWORDS])
+
+
 def pivot_long_settlement(df: pl.DataFrame) -> pl.DataFrame:
     """Lazada-style fee lines (fee_name, amount) -> one wide row per order/date.
 
@@ -92,13 +100,11 @@ def pivot_long_settlement(df: pl.DataFrame) -> pl.DataFrame:
     def bucket_sum(name: str) -> pl.Expr:
         return pl.col("amount").filter(pl.col("bucket") == name).sum()
 
-    cost_buckets = ("commission_fee", "transaction_fee", "service_fee", "actual_shipping_fee_charged")
-    credit_buckets = ("shipping_fee_paid_by_buyer", "voucher_platform_subsidy")
     return (
         lines.group_by(["channel_order_id", "settlement_date"], maintain_order=True)
         .agg(
-            *[(0.0 - bucket_sum(b)).alias(b) for b in cost_buckets],  # avoids -0.0
-            *[bucket_sum(b).alias(b) for b in credit_buckets],
+            *[(0.0 - bucket_sum(b)).alias(b) for b in SETTLEMENT_COST_FIELDS],  # avoids -0.0
+            *[bucket_sum(b).alias(b) for b in SETTLEMENT_CREDIT_FIELDS],
             pl.col("amount").sum().alias("net_payout_amount"),
         )
         .select("channel_order_id", "settlement_date", *SETTLEMENT_FEE_FIELDS, "net_payout_amount")

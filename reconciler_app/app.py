@@ -19,20 +19,25 @@ settings = get_settings()
 
 
 @st.cache_resource
-def _client(base_url: str) -> ApiClient:
-    return ApiClient(base_url)
+def _client(base_url: str, api_key: str | None) -> ApiClient:
+    return ApiClient(base_url, api_key=api_key)
 
 
 with st.sidebar:
     st.markdown("### Margin Reconciler")
-    api_url = st.text_input("API URL", value=settings.api_base_url)
-    merchant = st.text_input("Merchant ID", value=settings.default_merchant_id, key="merchant_input")
+    if settings.production_mode:
+        api_url = settings.api_base_url
+        merchant = settings.default_merchant_id
+        st.caption(f"Merchant `{merchant[:8]}…`")
+    else:
+        api_url = st.text_input("API URL", value=settings.api_base_url)
+        merchant = st.text_input("Merchant ID", value=settings.default_merchant_id, key="merchant_input")
     try:
         st.session_state["merchant_id"] = str(uuid.UUID(merchant.strip()))
     except ValueError:
         st.error("Merchant ID must be a UUID.")
         st.stop()
-    client = _client(api_url)
+    client = _client(api_url, settings.api_key)
     st.session_state["api"] = client
     health = client.health()
     if health:

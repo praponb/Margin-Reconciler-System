@@ -190,8 +190,10 @@ main() {
     ssh "$HOST" bash -c "'
       mkdir -p \"${REMOTE_DIR}/backups\"
       if [ -f \"${REMOTE_DIR}/reconciler.db\" ]; then
-        cp \"${REMOTE_DIR}/reconciler.db\" \"${REMOTE_BACKUP}\"
-        echo \"Backup created: ${REMOTE_BACKUP} (\$(du -h \"${REMOTE_BACKUP}\" | cut -f1))\"
+        PY_BIN=\"${REMOTE_DIR}/.venv/bin/python\"
+        [ -x \"\$PY_BIN\" ] || PY_BIN=python3
+        \"\$PY_BIN\" -c 'import sqlite3, sys; src = sqlite3.connect(sys.argv[1]); dst = sqlite3.connect(sys.argv[2]); src.backup(dst); dst.close(); src.close()' \"${REMOTE_DIR}/reconciler.db\" \"${REMOTE_BACKUP}\"
+        echo \"Backup created (WAL-safe): ${REMOTE_BACKUP} (\$(du -h \"${REMOTE_BACKUP}\" | cut -f1))\"
         # Keep latest 15 snapshots
         cd \"${REMOTE_DIR}/backups\" && ls -t reconciler_*.db 2>/dev/null | tail -n +16 | xargs -r rm -f
       else

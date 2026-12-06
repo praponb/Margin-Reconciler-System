@@ -36,6 +36,7 @@ class SniffResult:
     encoding: str | None  # None for spreadsheets
     header_row: int
     score: int
+    sheet_name: str | None = None
     rows: list[list[str]] = field(repr=False, compare=False, default_factory=list)
 
     @property
@@ -63,12 +64,24 @@ def decode_bytes(file_bytes: bytes) -> tuple[str, str]:
     return file_bytes.decode("utf-8", errors="replace"), "utf-8"
 
 
+def _frame_to_rows(df: pl.DataFrame) -> list[list[str]]:
+    return [["" if v is None else str(v) for v in row] for row in df.rows()]
+
+
+def read_excel_sheets(file_bytes: bytes) -> dict[str, list[list[str]]]:
+    """Read all sheets from an Excel workbook as lists of string rows."""
+    raw = pl.read_excel(io.BytesIO(file_bytes), sheet_id=0, has_header=False, infer_schema_length=0)
+    if isinstance(raw, dict):
+        return {name: _frame_to_rows(frame) for name, frame in raw.items()}
+    return {"Sheet1": _frame_to_rows(raw)}
+
+
 def read_rows(file_bytes: bytes, filename: str | None = None) -> tuple[list[list[str]], str | None]:
     """Return all rows as lists of strings, plus the text encoding (None for xlsx)."""
     if is_spreadsheet(file_bytes, filename):
-        df = pl.read_excel(io.BytesIO(file_bytes), has_header=False, infer_schema_length=0)
-        rows = [["" if v is None else str(v) for v in row] for row in df.rows()]
-        return rows, None
+        sheets = read_excel_sheets(file_bytes)
+        first_rows = next(iter(sheets.values()), [])
+        return first_rows, None
     text, encoding = decode_bytes(file_bytes)
     sample_lines = text.splitlines()[:SNIFF_LINES]
     # Pick the delimiter with the most occurrences on any single line in the sample.
@@ -104,6 +117,31 @@ def score_rows(rows: list[list[str]]) -> tuple[str, int, int]:
 
 
 def sniff(file_bytes: bytes, filename: str | None = None) -> SniffResult:
+    if is_spreadsheet(file_bytes, filename):
+        sheets = read_excel_sheets(file_bytes)
+        best: tuple[str, str | None, int, int, list[list[str]]] | None = None
+        fallback: tuple[str, str | None, int, int, list[list[str]]] | None = None
+        for sheet_name, sheet_rows in sheets.items():
+            report_type, header_row, score = score_rows(sheet_rows)
+            candidate = (report_type, sheet_name, header_row, score, sheet_rows)
+            if fallback is None or score > fallback[3]:
+                fallback = candidate
+            if report_type != UNKNOWN and (best is None or score > best[3]):
+                best = candidate
+        chosen = best or fallback or (UNKNOWN, None, 0, 0, [])
+        report_type, sheet_name, header_row, score, rows = chosen
+        spec = REPORT_SPECS.get(report_type)
+        return SniffResult(
+            report_type=report_type,
+            channel=spec.channel if spec else None,
+            kind=spec.kind if spec else None,
+            encoding=None,
+            header_row=header_row,
+            score=score,
+            sheet_name=sheet_name,
+            rows=rows,
+        )
+
     rows, encoding = read_rows(file_bytes, filename)
     report_type, header_row, score = score_rows(rows)
     spec = REPORT_SPECS.get(report_type)
@@ -114,5 +152,6 @@ def sniff(file_bytes: bytes, filename: str | None = None) -> SniffResult:
         encoding=encoding,
         header_row=header_row,
         score=score,
+        sheet_name=None,
         rows=rows,
     )

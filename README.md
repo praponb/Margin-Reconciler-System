@@ -39,7 +39,7 @@ Settings come from environment variables or `.env`; see `.env.example`.
 ## Tests
 
 ```bash
-make test                         # or: uv run pytest (92 tests, in-memory SQLite)
+make test                         # or: uv run pytest (112 tests, in-memory SQLite)
 make lint                         # or: uv run ruff check .
 TEST_DATABASE_URL=postgresql+psycopg://reconciler:reconciler@localhost:5432/reconciler uv run pytest
 uv run python -m reconciler_app.tests.make_fixtures      # regenerate the synthetic exports
@@ -68,7 +68,7 @@ upload ─▶ SHA-256 check ─▶ sniffer ─▶ canonical mapping ─▶ parse
 
 | Module | Role |
 |---|---|
-| `core/sniffer.py` | Decodes the file and finds the platform, report type and header row (see below). |
+| `core/sniffer.py` | Decodes the file (including multi-sheet XLSX) and finds the platform, report type and header row (see below). |
 | `core/canonical_mapping.py` | **The one place to edit when platforms change their headers.** Holds the Thai and English aliases for every field, Lazada fee-name buckets and cancelled-status keywords. |
 | `core/parser.py`, `core/normalize.py` | Cleans data (`฿1,234.50`, `(12.00)`, `-`, Buddhist-Era dates, day-first formats). Sums Lazada's one-row-per-unit order rows and pivots its fee lines into one row per order. Drops columns it doesn't recognise. |
 | `core/engine.py` | Splits fees across lines by value weight, audits shipping gaps, and computes profit, margin and status. |
@@ -88,10 +88,10 @@ upload ─▶ SHA-256 check ─▶ sniffer ─▶ canonical mapping ─▶ parse
 |---|---|---|
 | POST | `/ingest` | Multipart `merchant_id` + one or more `files`. Returns a result for each file (`ingested` / `skipped_duplicate` / `error`). |
 | GET | `/ingest/batches` | Upload history |
-| GET/POST | `/products`, `/products/upload` | Product master (COGS, packaging) |
-| GET/POST | `/sku-mappings`, `/sku-mappings/upload` | Marketplace SKU → internal SKU |
+| GET/POST/DELETE | `/products`, `/products/upload`, `/products/{sku}` | Product master (COGS, packaging) |
+| GET/POST/DELETE | `/sku-mappings`, `/sku-mappings/upload`, `/sku-mappings/{id}` | Marketplace SKU → internal SKU |
 | POST | `/reconcile` | Rebuild `fact_sku_margins` for `{merchant_id, date_from?, date_to?}`. Dates are inclusive Bangkok-local dates. |
-| GET | `/margins`, `/margins/summary`, `/exceptions` | Line detail, P&L by SKU and channel, exception queue (worst profit first) |
+| GET | `/margins`, `/margins/summary`, `/margins/analytics`, `/margins/unmapped-skus`, `/margins/payout-audit`, `/exceptions` | Line detail, P&L, SQL-aggregated status counts & histogram, unmapped SKUs, payout variance audit, and exception queue |
 | GET | `/margins/export.csv` | CSV export in UTF-8 with BOM, so it opens correctly in Excel |
 | POST | `/pricing/recommend` | Recommended price and breakdown |
 | GET | `/pipeline/status` | Stage-by-stage counts, payout and SKU coverage, freshness, run history |
@@ -104,7 +104,7 @@ upload ─▶ SHA-256 check ─▶ sniffer ─▶ canonical mapping ─▶ parse
   - **Parsing:** timestamps without a time zone in exports are treated as Asia/Bangkok.
   - **Storage:** timestamps are stored in UTC.
   - **Display:** the API and UI show them in Bangkok time.
-- **Cancelled orders** are excluded from margins. A status counts as cancelled if it contains `cancel`, `ยกเลิก`, `unpaid` or `ยังไม่ชำระ`.
+- **Cancelled & returned orders:** cancelled/unpaid orders (`cancel`, `ยกเลิก`, `unpaid`, `ยังไม่ชำระ`) are excluded from margins. Returned/refunded orders (`return`, `refund`, `คืนเงิน`, `คืนสินค้า`) are kept with `gross_revenue = 0` and `total_cogs = 0` under status `RETURNED_REFUNDED` so packaging, fees, and shipping losses remain visible.
 - **SKU resolution order:**
   1. the line's own `internal_sku`,
   2. then the mapping table,
@@ -119,7 +119,7 @@ upload ─▶ SHA-256 check ─▶ sniffer ─▶ canonical mapping ─▶ parse
 | `chardet` | Fixed decoding order: BOM → UTF-8 → CP874 → TIS-620 | chardet often misreads Thai code pages |
 | Joins on `channel_order_id` only | Joins on `(merchant_id, channel, channel_order_id)` | Order IDs collide across channels and merchants |
 | Settlements joined row by row | Collapsed to one row per order first | Adjustment rows and Lazada fee lines multiplied the item rows |
-| Status order: loss > overcharge > pending | `UNMAPPED_SKU` > `PENDING_PAYOUT` > `LOSS_MAKING` > `SHIPPING_OVERCHARGE` > `HEALTHY` | Before payout, fees are unknown, so profit is provisional. Without a COGS, profit means nothing |
+| Status order: loss > overcharge > pending | `UNMAPPED_SKU` > `RETURNED_REFUNDED` > `PENDING_PAYOUT` > `LOSS_MAKING` > `SHIPPING_OVERCHARGE` > `HEALTHY` | Before payout, fees are unknown, so profit is provisional. Without a COGS, profit means nothing |
 | `internal_sku NOT NULL` in the mart | Unmapped lines keep the channel SKU with status `UNMAPPED_SKU` | Unmapped lines surface in the exception queue instead of disappearing |
 | Float allocation | Rounded to 4 dp, with the rounding remainder added to the highest-weight line | Each order's allocated fees sum exactly to its fee |
 | — | `ingestion_batches` table (SHA-256), plus a `uq_settlement_slice` unique key | Idempotent re-ingestion |
@@ -130,4 +130,4 @@ upload ─▶ SHA-256 check ─▶ sniffer ─▶ canonical mapping ─▶ parse
 ## Known limitations
 
 - The header aliases in `canonical_mapping.py` are based on **synthetic** fixtures. Check them against real platform exports before production; only that file should need changes.
-- There is no authentication or tenant isolation beyond the `merchant_id` parameter.
+- Authentication is optional (`API_KEY` header guard + `PRODUCTION_MODE=true` sidebar lock) and intended to sit behind Cloudflare Access; full multi-user tenant RBAC is not built in.

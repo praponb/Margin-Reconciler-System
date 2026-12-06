@@ -47,10 +47,14 @@ def render() -> None:
     last = rec["last_run"]
     banner, action = st.columns([4, 1])
     if rec["stale"]:
+        parts = []
+        if rec.get("files_since_last_run"):
+            parts.append(f"{rec['files_since_last_run']} file(s) ingested")
+        if rec.get("master_changes_since_last_run"):
+            parts.append(f"{rec['master_changes_since_last_run']} product/SKU change(s)")
         reason = (
-            f"{rec['files_since_last_run']} file(s) ingested since the last reconcile "
-            f"({bkk(last['finished_at'])})."
-            if last
+            f"{' and '.join(parts)} since the last reconcile ({bkk(last['finished_at'])})."
+            if last and parts
             else "No reconcile run has been recorded yet."
         )
         banner.warning(f"**Margins may be out of date.** {reason}")
@@ -149,13 +153,14 @@ def render() -> None:
         st.caption("No runs recorded yet. Uploads and reconciles will appear here.")
         return
     f1, f2 = st.columns([1, 1])
-    stage_filter = f1.selectbox("Stage", ["All", "INGEST", "RECONCILE"], key="pipeline_stage")
+    stage_filter = f1.selectbox("Stage", ["All", "INGEST", "MASTER_DATA", "RECONCILE"], key="pipeline_stage")
     errors_only = f2.toggle("Failures only", key="pipeline_errors")
+    stage_labels = {"INGEST": "📥 Ingest", "MASTER_DATA": "🏷️ Master data", "RECONCILE": "🔄 Reconcile"}
     hist = rows_frame(
         [
             {
                 "started (BKK)": bkk(r["started_at"]),
-                "stage": "📥 Ingest" if r["stage"] == "INGEST" else "🔄 Reconcile",
+                "stage": stage_labels.get(r["stage"], r["stage"]),
                 "_stage": r["stage"],
                 "result": RUN_STATUS.get(r["status"], r["status"]),
                 "_status": r["status"],
