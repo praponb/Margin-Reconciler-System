@@ -20,7 +20,7 @@ import uuid
 import polars as pl
 
 from reconciler_app.core.canonical_mapping import SETTLEMENT_FEE_FIELDS
-from reconciler_app.core.normalize import aggregate_settlements, is_cancelled
+from reconciler_app.core.normalize import aggregate_settlements, is_cancelled, is_returned
 
 KEYS = ["merchant_id", "channel", "channel_order_id"]
 
@@ -86,7 +86,14 @@ MART_COLUMNS = (
 )
 EXTRA_COLUMNS = ("channel_sku", "order_status")
 
-STATUSES = ("UNMAPPED_SKU", "PENDING_PAYOUT", "LOSS_MAKING", "SHIPPING_OVERCHARGE", "HEALTHY")
+STATUSES = (
+    "UNMAPPED_SKU",
+    "RETURNED_REFUNDED",
+    "PENDING_PAYOUT",
+    "LOSS_MAKING",
+    "SHIPPING_OVERCHARGE",
+    "HEALTHY",
+)
 
 FEE_ALLOCATIONS = {
     "commission_fee": "allocated_commission",
@@ -192,14 +199,21 @@ def reconcile_orders(
         pl.col(c).fill_null(0.0) for c in (*SETTLEMENT_FEE_FIELDS, "net_payout_amount")
     )
     lines = lines.with_columns(
+        is_returned("order_status").alias("_is_returned"),
         (pl.col("actual_shipping_fee_charged") - pl.col("shipping_fee_paid_by_buyer"))
         .clip(lower_bound=0.0)
-        .alias("shipping_gap")
+        .alias("shipping_gap"),
     ).with_columns(
         *[_allocate(src, dst) for src, dst in FEE_ALLOCATIONS.items()],
         _allocate("shipping_gap", "allocated_shipping_gap"),
-        pl.col("subtotal").round(4).alias("gross_revenue"),
-        (pl.col("cogs_amount") * pl.col("quantity")).round(4).alias("total_cogs"),
+        pl.when(pl.col("_is_returned"))
+        .then(0.0)
+        .otherwise(pl.col("subtotal").round(4))
+        .alias("gross_revenue"),
+        pl.when(pl.col("_is_returned"))
+        .then(0.0)
+        .otherwise((pl.col("cogs_amount") * pl.col("quantity")).round(4))
+        .alias("total_cogs"),
         (pl.col("packaging_cost") * pl.col("quantity")).round(4).alias("total_packaging"),
     )
 
@@ -224,6 +238,8 @@ def reconcile_orders(
         .alias("net_margin_pct"),
         pl.when(~pl.col("_is_mapped"))
         .then(pl.lit("UNMAPPED_SKU"))
+        .when(pl.col("_is_returned"))
+        .then(pl.lit("RETURNED_REFUNDED"))
         .when(pl.col("settlement_date").is_null())
         .then(pl.lit("PENDING_PAYOUT"))
         .when(pl.col("net_profit") < 0)

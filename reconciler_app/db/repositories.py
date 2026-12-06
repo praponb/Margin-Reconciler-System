@@ -178,6 +178,16 @@ def list_mappings(session: Session, merchant_id: uuid.UUID) -> list[DimChannelSk
     )
 
 
+def delete_mapping(session: Session, merchant_id: uuid.UUID, mapping_id: int) -> int:
+    result = session.execute(
+        delete(DimChannelSkuMapping).where(
+            DimChannelSkuMapping.merchant_id == merchant_id,
+            DimChannelSkuMapping.mapping_id == mapping_id,
+        )
+    )
+    return result.rowcount or 0
+
+
 # --- transactional facts -------------------------------------------------------------
 
 

@@ -115,3 +115,20 @@ def test_pipeline_endpoint(db_engine):
         res = client.get("/pipeline/status", params={"merchant_id": str(MERCHANT)})
         assert res.status_code == 200
         assert [s["key"] for s in res.json()["stages"]] == ["ingest", "store", "match", "map", "reconcile"]
+
+
+def test_master_data_update_marks_margins_stale(session):
+    from reconciler_app.services.pipeline import log_master_data_change
+
+    _load_master_data(session)
+    _ingest(session, MARKETPLACE_FILES[:2])
+    reconcile(session, MERCHANT)
+    assert pipeline_status(session, MERCHANT)["reconcile"]["stale"] is False
+
+    log_master_data_change(session, MERCHANT, "PRODUCTS_UPSERT", 1, "Updated COGS")
+    session.commit()
+    status = pipeline_status(session, MERCHANT)
+    assert status["reconcile"]["stale"] is True
+    assert status["reconcile"]["master_changes_since_last_run"] == 1
+    assert _stages(status)["reconcile"]["state"] == "attention"
+    assert "product/SKU change" in _stages(status)["reconcile"]["detail"]

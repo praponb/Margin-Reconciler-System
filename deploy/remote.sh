@@ -4,7 +4,7 @@
 #
 # Commands:
 #   status                  Check status of API, Web, and Tunnel services + API /health
-#   logs [api|web|tunnel]   View recent logs (use -f to follow, -n <lines> for count)
+#   logs [api|web|tunnel|cron] View recent logs (use -f to follow, -n <lines> for count)
 #   backup [download]       Snapshot reconciler.db to ~/margin-reconciler/backups/ (optional download to ./backups/)
 #   restart [all|api|web]   Restart service(s) and verify health
 #   cli <args...>           Run reconciler-cli command remotely on server
@@ -67,8 +67,21 @@ cmd_logs() {
     tunnel|cloudflared)
       unit="cloudflared-reconciler"
       ;;
+    cron|reconciler-cron)
+      log_info "Showing cron logs on $HOST..."
+      ssh -t "$HOST" bash -c "'
+        if systemctl is-active --quiet reconciler-cron.timer 2>/dev/null; then
+          journalctl -u reconciler-cron $* --no-pager
+        elif [ -f \"${REMOTE_DIR}/logs/cron.log\" ]; then
+          tail -n 50 \"${REMOTE_DIR}/logs/cron.log\"
+        else
+          echo \"No cron logs found (neither systemd timer nor ${REMOTE_DIR}/logs/cron.log).\"
+        fi
+      '"
+      return 0
+      ;;
     *)
-      log_err "Unknown target '$target'. Choose from: api, web, tunnel."
+      log_err "Unknown target '$target'. Choose from: api, web, tunnel, cron."
       exit 1
       ;;
   esac
@@ -87,8 +100,10 @@ cmd_backup() {
   ssh "$HOST" bash -c "'
     mkdir -p \"${REMOTE_DIR}/backups\"
     if [ -f \"${REMOTE_DIR}/reconciler.db\" ]; then
-      cp \"${REMOTE_DIR}/reconciler.db\" \"$remote_backup\"
-      echo \"Backup created: $remote_backup (\$(du -h \"$remote_backup\" | cut -f1))\"
+      PY_BIN=\"${REMOTE_DIR}/.venv/bin/python\"
+      [ -x \"\$PY_BIN\" ] || PY_BIN=python3
+      \"\$PY_BIN\" -c 'import sqlite3, sys; src = sqlite3.connect(sys.argv[1]); dst = sqlite3.connect(sys.argv[2]); src.backup(dst); dst.close(); src.close()' \"${REMOTE_DIR}/reconciler.db\" \"$remote_backup\"
+      echo \"Backup created (WAL-safe): $remote_backup (\$(du -h \"$remote_backup\" | cut -f1))\"
       # Prune backups keeping the last 15
       cd \"${REMOTE_DIR}/backups\" && ls -t reconciler_*.db | tail -n +16 | xargs -r rm -f
     else
@@ -133,10 +148,26 @@ cmd_restart() {
   if ssh "$HOST" "sudo -n systemctl restart $units" 2>/dev/null; then
     log_ok "Restarted $units (non-interactive sudo)."
   else
-    log_info "Bouncing service processes to trigger systemd auto-restart..."
-    ssh "$HOST" "pkill -u prapon -f 'margin-reconciler.*uvicorn' || true; pkill -u prapon -f 'margin-reconciler.*streamlit' || true" 2>/dev/null || true
+    case "$target" in
+      all)
+        log_info "Bouncing API and Web processes to trigger systemd auto-restart..."
+        ssh "$HOST" "pkill -u prapon -f 'margin-reconciler.*uvicorn' || true; pkill -u prapon -f 'margin-reconciler.*streamlit' || true" 2>/dev/null || true
+        ;;
+      api)
+        log_info "Bouncing API process to trigger systemd auto-restart..."
+        ssh "$HOST" "pkill -u prapon -f 'margin-reconciler.*uvicorn' || true" 2>/dev/null || true
+        ;;
+      web)
+        log_info "Bouncing Web process to trigger systemd auto-restart..."
+        ssh "$HOST" "pkill -u prapon -f 'margin-reconciler.*streamlit' || true" 2>/dev/null || true
+        ;;
+      tunnel)
+        log_err "Restarting cloudflared-reconciler requires passwordless sudo (/etc/sudoers.d/reconciler). Run install-root.sh on the server."
+        exit 1
+        ;;
+    esac
     sleep 6
-    log_ok "Services revived by systemd."
+    log_ok "Service(s) revived by systemd."
   fi
 
   sleep 2
@@ -212,7 +243,7 @@ usage() {
   echo ""
   echo -e "${BOLD}Commands:${RESET}"
   echo "  status                  Check status of API, Web, and Tunnel services"
-  echo "  logs [api|web|tunnel]   View recent systemd logs (supports -f, -n 50, etc.)"
+  echo "  logs [api|web|tunnel|cron] View recent logs (supports -f, -n 50, etc.)"
   echo "  backup [download]       Snapshot reconciler.db on server (download pulls locally)"
   echo "  restart [all|api|web]   Restart service(s) on server"
   echo "  cli <args...>           Run reconciler-cli command remotely on server"

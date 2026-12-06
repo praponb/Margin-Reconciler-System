@@ -60,6 +60,7 @@ class IngestFileResult(BaseModel):
     kind: str | None = None
     encoding: str | None = None
     header_row: int | None = None
+    sheet_name: str | None = None
     rows: int = 0
     skipped_rows: int = 0
     dropped_columns: list[str] = []
@@ -130,6 +131,40 @@ class SummaryRow(BaseModel):
     shipping_gap: float
     net_profit: float
     net_margin_pct: float
+
+
+class MarginHistogramBin(BaseModel):
+    bin_start: float
+    bin_end: float
+    count: int
+
+
+class MarginAnalytics(BaseModel):
+    total_lines: int
+    status_counts: dict[str, int]
+    margin_histogram: list[MarginHistogramBin]
+
+
+class UnmappedSkuRow(BaseModel):
+    channel: str
+    channel_sku: str
+    lines: int
+    revenue: float
+
+
+class PayoutAuditRow(BaseModel):
+    channel: str
+    channel_order_id: str
+    order_date: datetime
+    settlement_date: date
+    gross_revenue: float
+    shipping_fee_paid_by_buyer: float
+    voucher_platform_subsidy: float
+    total_fees: float
+    actual_shipping_fee_charged: float
+    expected_payout: float
+    net_payout_amount: float
+    variance: float
 
 
 class PricingRequest(BaseModel):

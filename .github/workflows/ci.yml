@@ -31,5 +31,51 @@ jobs:
       - name: Run Ruff linter
         run: uv run ruff check .
 
-      - name: Run Pytest test suite
+      - name: Run Pytest test suite (SQLite)
+        run: uv run pytest -q
+
+  test-postgres:
+    name: Test (PostgreSQL 16)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: reconciler
+          POSTGRES_PASSWORD: reconciler
+          POSTGRES_DB: reconciler
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          version: "latest"
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Verify Alembic migrations against PostgreSQL
+        env:
+          DATABASE_URL: postgresql+psycopg://reconciler:reconciler@localhost:5432/reconciler
+        run: uv run alembic upgrade head
+
+      - name: Run Pytest test suite (PostgreSQL)
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://reconciler:reconciler@localhost:5432/reconciler
         run: uv run pytest -q

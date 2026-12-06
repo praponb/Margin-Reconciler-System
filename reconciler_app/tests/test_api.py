@@ -132,3 +132,52 @@ def test_reconcile_rejects_inverted_range(client):
         "/reconcile", json={"merchant_id": MID, "date_from": "2026-11-05", "date_to": "2026-11-01"}
     )
     assert res.status_code == 422
+
+
+def test_delete_sku_mapping_and_master_data_staleness(client):
+    _bootstrap(client)
+    assert client.get("/pipeline/status", params=Q).json()["reconcile"]["stale"] is False
+
+    mappings = client.get("/sku-mappings", params=Q).json()
+    first_id = mappings[0]["mapping_id"]
+    assert client.delete(f"/sku-mappings/{first_id}", params=Q).status_code == 200
+    assert client.delete(f"/sku-mappings/{first_id}", params=Q).status_code == 404
+
+    status = client.get("/pipeline/status", params=Q).json()
+    assert status["reconcile"]["stale"] is True
+    assert status["reconcile"]["master_changes_since_last_run"] >= 1
+
+
+def test_margins_analytics_unmapped_and_payout_audit(client):
+    _bootstrap(client)
+
+    analytics = client.get("/margins/analytics", params=Q).json()
+    assert analytics["total_lines"] == 11
+    assert analytics["status_counts"]["SHIPPING_OVERCHARGE"] == 2
+    assert sum(b["count"] for b in analytics["margin_histogram"]) > 0
+
+    unmapped = client.get("/margins/unmapped-skus", params=Q).json()
+    assert len(unmapped) == 1
+    assert unmapped[0]["channel"] == "LAZADA"
+    assert unmapped[0]["channel_sku"] == "LZ-UNKNOWN-9"
+
+    # Shopee 2611010002 fixture has expected=179 vs net_payout=209 -> variance=-30
+    mismatches = client.get("/margins/payout-audit", params=Q).json()
+    assert any(r["channel_order_id"] == "2611010002" and r["variance"] == -30.0 for r in mismatches)
+
+    all_settled = client.get("/margins/payout-audit", params={**Q, "only_mismatches": False}).json()
+    assert len(all_settled) >= 5
+
+
+def test_api_key_authentication(db_engine):
+    from reconciler_app.ui_client import ApiClient
+
+    app = create_app(Settings(auto_migrate=False, api_key="top-secret"), engine=db_engine)
+    with TestClient(app) as tc:
+        assert tc.get("/health").status_code == 200
+        assert tc.get("/products", params=Q).status_code == 401
+        assert tc.get("/products", params=Q, headers={"X-API-Key": "wrong"}).status_code == 401
+        assert tc.get("/products", params=Q, headers={"X-API-Key": "top-secret"}).status_code == 200
+
+        api_client = ApiClient("http://testserver", client=tc, api_key="top-secret")
+        assert api_client.get("/products", merchant_id=MID) == []

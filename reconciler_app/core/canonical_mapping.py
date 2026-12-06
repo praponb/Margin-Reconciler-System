@@ -26,6 +26,18 @@ ORDER_FIELDS = (
     "buyer_total_paid",
 )
 
+SETTLEMENT_COST_FIELDS = (
+    "commission_fee",
+    "transaction_fee",
+    "service_fee",
+    "actual_shipping_fee_charged",
+)
+
+SETTLEMENT_CREDIT_FIELDS = (
+    "shipping_fee_paid_by_buyer",
+    "voucher_platform_subsidy",
+)
+
 SETTLEMENT_FEE_FIELDS = (
     "commission_fee",
     "transaction_fee",
@@ -373,6 +385,7 @@ LAZADA_FEE_LOOKUP: dict[str, str] = {
 # --- Order status --------------------------------------------------------------
 
 CANCELLED_STATUS_KEYWORDS = ("cancel", "ยกเลิก", "unpaid", "ยังไม่ชำระ")
+RETURN_REFUND_STATUS_KEYWORDS = ("return", "refund", "คืนเงิน", "คืนสินค้า")
 
 
 def map_columns(headers: list[str], spec: ReportSpec) -> tuple[dict[str, str], list[str]]:

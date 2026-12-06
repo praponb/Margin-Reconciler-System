@@ -66,3 +66,44 @@ def test_utf8_bom_is_stripped_from_first_header():
 def test_semicolon_delimited_file():
     data = b"Order ID;Payout Completed Date;Commission Fee;Transaction Fee\n1;2026-11-01;-1;-1\n"
     assert sniff(data).report_type == "SHOPEE_SETTLEMENT"
+
+
+def test_multisheet_xlsx_detects_data_on_second_sheet(tmp_path):
+    import xlsxwriter
+
+    from reconciler_app.core.parser import parse
+
+    path = tmp_path / "shopee_multi.xlsx"
+    wb = xlsxwriter.Workbook(str(path))
+    summary = wb.add_worksheet("Summary")
+    summary.write_row(0, 0, ["Shopee Monthly Summary"])
+    summary.write_row(1, 0, ["Total Orders", 1])
+
+    income = wb.add_worksheet("Income")
+    income.write_row(0, 0, ["Shopee Income Breakdown"])
+    income.write_row(
+        1,
+        0,
+        [
+            "Order ID",
+            "Payout Completed Date",
+            "Commission Fee",
+            "Transaction Fee",
+            "Service Fee",
+            "Total Released Amount",
+        ],
+    )
+    income.write_row(2, 0, ["2611999999", "2026-11-10", "-15.00", "-5.00", "-4.00", "176.00"])
+    wb.close()
+
+    raw = path.read_bytes()
+    result = sniff(raw, path.name)
+    assert result.report_type == "SHOPEE_SETTLEMENT"
+    assert result.sheet_name == "Income"
+    assert result.header_row == 1
+
+    batch = parse(raw, path.name, result)
+    assert batch.settlements.height == 1
+    row = batch.settlements.row(0, named=True)
+    assert row["channel_order_id"] == "2611999999"
+    assert row["commission_fee"] == 15.0

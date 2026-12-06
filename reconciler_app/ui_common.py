@@ -12,6 +12,7 @@ STATUS_META = {
     "HEALTHY": ("✅", "Healthy"),
     "SHIPPING_OVERCHARGE": ("🚚", "Shipping overcharge"),
     "LOSS_MAKING": ("🔻", "Loss-making"),
+    "RETURNED_REFUNDED": ("↩️", "Returned / refunded"),
     "PENDING_PAYOUT": ("⏳", "Pending payout"),
     "UNMAPPED_SKU": ("❓", "Unmapped SKU"),
 }
@@ -25,7 +26,8 @@ SERIES_COLOR = "#2a78d6"
 
 def api() -> ApiClient:
     if "api" not in st.session_state:
-        st.session_state["api"] = ApiClient(get_settings().api_base_url)
+        s = get_settings()
+        st.session_state["api"] = ApiClient(s.api_base_url, api_key=s.api_key)
     return st.session_state["api"]
 
 
@@ -60,20 +62,27 @@ def rows_frame(rows: list[dict]) -> pl.DataFrame:
     return pl.DataFrame(rows, infer_schema_length=None) if rows else pl.DataFrame()
 
 
-def filter_bar(key: str, *, with_status: bool = False) -> dict:
+def filter_bar(key: str, *, with_status: bool = False, with_order_id: bool = False) -> dict:
     """One row of filters above the content."""
-    cols = st.columns(4 if with_status else 3)
+    n_cols = 3 + int(with_status) + int(with_order_id)
+    cols = st.columns(n_cols)
     dates = cols[0].date_input("Order date range", value=(), key=f"{key}_dates")
     channel = cols[1].selectbox("Channel", ["All", *CHANNELS], key=f"{key}_channel")
     sku = cols[2].text_input("SKU contains", key=f"{key}_sku")
-    params = {"merchant_id": merchant_id(), "sku": sku or None}
+    params: dict = {"merchant_id": merchant_id(), "sku": sku or None}
     if channel != "All":
         params["channel"] = channel
     if isinstance(dates, tuple) and len(dates) == 2:
         params["date_from"], params["date_to"] = dates[0].isoformat(), dates[1].isoformat()
+    next_col = 3
+    if with_order_id:
+        oid = cols[next_col].text_input("Order ID (exact)", key=f"{key}_order_id")
+        if oid and oid.strip():
+            params["order_id"] = oid.strip()
+        next_col += 1
     if with_status:
         statuses = [s for s in STATUS_META if s != "HEALTHY"]
-        chosen = cols[3].multiselect("Status", statuses, format_func=status_label, key=f"{key}_status")
+        chosen = cols[next_col].multiselect("Status", statuses, format_func=status_label, key=f"{key}_status")
         if chosen:
             params["status"] = chosen
     return params

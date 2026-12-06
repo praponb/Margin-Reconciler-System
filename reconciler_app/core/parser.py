@@ -9,6 +9,8 @@ import polars as pl
 from reconciler_app.core import normalize as nz
 from reconciler_app.core.canonical_mapping import (
     REPORT_SPECS,
+    SETTLEMENT_COST_FIELDS,
+    SETTLEMENT_CREDIT_FIELDS,
     SETTLEMENT_FEE_FIELDS,
     ReportSpec,
     map_columns,
@@ -144,8 +146,13 @@ def _parse_settlement_report(df: pl.DataFrame, spec: ReportSpec, tz: str) -> tup
         wide = nz.pivot_long_settlement(df.with_columns(nz.money("amount")))
     else:
         exprs = []
-        for c in SETTLEMENT_FEE_FIELDS:
-            exprs.append(nz.money(c, absolute=True) if c in df.columns else pl.lit(0.0).alias(c))
+        for c in SETTLEMENT_COST_FIELDS:
+            # Exports report fees as negative; flip sign so fees are positive costs
+            # and positive fee rebates/reversals become negative costs (reducing fees).
+            exprs.append((0.0 - nz.money(c)).alias(c) if c in df.columns else pl.lit(0.0).alias(c))
+        for c in SETTLEMENT_CREDIT_FIELDS:
+            # Credits (buyer-paid shipping, platform vouchers) preserve their sign.
+            exprs.append(nz.money(c) if c in df.columns else pl.lit(0.0).alias(c))
         exprs.append(
             nz.money("net_payout_amount")
             if "net_payout_amount" in df.columns

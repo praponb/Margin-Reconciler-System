@@ -24,6 +24,7 @@ class IngestResult:
     kind: str | None = None
     encoding: str | None = None
     header_row: int | None = None
+    sheet_name: str | None = None
     rows: int = 0
     skipped_rows: int = 0
     dropped_columns: list[str] = field(default_factory=list)
@@ -57,6 +58,7 @@ def _log_run(
             "channel": result.channel,
             "encoding": result.encoding,
             "header_row": result.header_row,
+            "sheet_name": result.sheet_name,
             "skipped_rows": result.skipped_rows,
             "dropped_columns": result.dropped_columns,
         },
@@ -91,6 +93,7 @@ def ingest_file(session: Session, merchant_id: uuid.UUID, filename: str, data: b
         result.report_type = sniffed.report_type
         result.channel, result.kind = sniffed.channel, sniffed.kind
         result.encoding, result.header_row = sniffed.encoding, sniffed.header_row
+        result.sheet_name = sniffed.sheet_name
         batch = parse(data, filename, sniffed)
         result.dropped_columns = batch.dropped_columns
         result.skipped_rows = batch.skipped_rows

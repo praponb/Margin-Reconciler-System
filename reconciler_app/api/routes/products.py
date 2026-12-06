@@ -11,6 +11,7 @@ from reconciler_app.api.schemas import MappingIn, MappingOut, ProductIn, Product
 from reconciler_app.core.canonical_mapping import MappingError
 from reconciler_app.core.parser import parse_simple_table
 from reconciler_app.db import repositories as repo
+from reconciler_app.services.pipeline import log_master_data_change
 
 router = APIRouter(tags=["master data"])
 
@@ -39,6 +40,8 @@ def post_products(
     products: list[ProductIn], merchant_id: uuid.UUID = Query(...), session: Session = Depends(get_session)
 ):
     n = repo.upsert_products(session, merchant_id, [p.model_dump() for p in products])
+    if n:
+        log_master_data_change(session, merchant_id, "PRODUCTS_UPSERT", n, f"Upserted {n} product(s)")
     session.commit()
     return {"upserted": n}
 
@@ -53,6 +56,10 @@ async def upload_products(
     for r in rows:
         r["packaging_cost"] = r.get("packaging_cost") or 0.0
     n = repo.upsert_products(session, merchant_id, _validated(ProductIn, rows))
+    if n:
+        log_master_data_change(
+            session, merchant_id, "PRODUCTS_UPLOAD", n, f"Uploaded {n} product(s) from {file.filename}"
+        )
     session.commit()
     return {"upserted": n}
 
@@ -62,9 +69,11 @@ def remove_product(
     internal_sku: str, merchant_id: uuid.UUID = Query(...), session: Session = Depends(get_session)
 ):
     n = repo.delete_product(session, merchant_id, internal_sku)
-    session.commit()
     if not n:
+        session.rollback()
         raise HTTPException(404, f"Product {internal_sku} not found")
+    log_master_data_change(session, merchant_id, "PRODUCT_DELETE", n, f"Deleted product {internal_sku}")
+    session.commit()
     return {"upserted": 0}
 
 
@@ -73,12 +82,16 @@ def get_mappings(merchant_id: uuid.UUID = Query(...), session: Session = Depends
     return repo.list_mappings(session, merchant_id)
 
 
-def _save_mappings(session: Session, merchant_id: uuid.UUID, rows: list[dict]) -> dict:
+def _save_mappings(
+    session: Session, merchant_id: uuid.UUID, rows: list[dict], action: str = "SKU_MAPPINGS_UPSERT"
+) -> dict:
     try:
         n = repo.upsert_mappings(session, merchant_id, rows)
     except ValueError as exc:
         session.rollback()
         raise HTTPException(422, str(exc)) from exc
+    if n:
+        log_master_data_change(session, merchant_id, action, n, f"Upserted {n} SKU mapping(s)")
     session.commit()
     return {"upserted": n}
 
@@ -95,4 +108,17 @@ async def upload_mappings(
     merchant_id: uuid.UUID = Query(...), file: UploadFile = File(...), session: Session = Depends(get_session)
 ):
     rows = _read_table(await file.read(), "SKU_MAPPING", file.filename)
-    return _save_mappings(session, merchant_id, _validated(MappingIn, rows))
+    return _save_mappings(session, merchant_id, _validated(MappingIn, rows), action="SKU_MAPPINGS_UPLOAD")
+
+
+@router.delete("/sku-mappings/{mapping_id}", response_model=UpsertResult)
+def remove_mapping(
+    mapping_id: int, merchant_id: uuid.UUID = Query(...), session: Session = Depends(get_session)
+):
+    n = repo.delete_mapping(session, merchant_id, mapping_id)
+    if not n:
+        session.rollback()
+        raise HTTPException(404, f"SKU mapping {mapping_id} not found")
+    log_master_data_change(session, merchant_id, "SKU_MAPPING_DELETE", n, f"Deleted SKU mapping {mapping_id}")
+    session.commit()
+    return {"upserted": 0}

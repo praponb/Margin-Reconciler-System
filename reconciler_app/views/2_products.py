@@ -9,9 +9,11 @@ tab_products, tab_mappings, tab_unmapped = st.tabs(["Products (COGS)", "SKU mapp
 
 with tab_products:
     st.caption(
-        "Unit COGS and packaging cost per internal SKU. Edit the table and save, or upload a CSV/XLSX."
+        "Unit COGS and packaging cost per internal SKU. Add, edit or delete rows and click Save, "
+        "or upload a CSV/XLSX."
     )
     products = call(api().get, "/products", merchant_id=merchant_id()) or []
+    original_skus = {p["internal_sku"] for p in products}
     base = (
         rows_frame(products).select(
             "internal_sku",
@@ -42,12 +44,30 @@ with tab_products:
     )
     if st.button("Save products", type="primary"):
         rows = [
-            {**r, "packaging_cost": r.get("packaging_cost") or 0.0}
+            {
+                "internal_sku": str(r["internal_sku"]).strip(),
+                "product_name": str(r["product_name"]).strip(),
+                "cogs_amount": float(r["cogs_amount"]),
+                "packaging_cost": float(r.get("packaging_cost") or 0.0),
+            }
             for r in edited.to_dict("records")
-            if r.get("internal_sku") and r.get("product_name") and r.get("cogs_amount") is not None
+            if r.get("internal_sku")
+            and str(r["internal_sku"]).strip()
+            and r.get("product_name")
+            and str(r["product_name"]).strip()
+            and r.get("cogs_amount") is not None
+            and r["cogs_amount"] == r["cogs_amount"]
         ]
-        if call(api().post, "/products", params={"merchant_id": merchant_id()}, json=rows):
-            st.success(f"Saved {len(rows)} products.")
+        kept_skus = {r["internal_sku"] for r in rows}
+        removed_skus = sorted(original_skus - kept_skus)
+        ok = True
+        for sku in removed_skus:
+            if call(api().delete, f"/products/{sku}", merchant_id=merchant_id()) is None:
+                ok = False
+        if ok and rows:
+            ok = call(api().post, "/products", params={"merchant_id": merchant_id()}, json=rows) is not None
+        if ok:
+            st.success(f"Saved {len(rows)} product(s), deleted {len(removed_skus)}.")
             st.rerun()
     up = st.file_uploader(
         "Bulk upload (columns: SKU, Product Name, COGS, Packaging — Thai headers OK)",
@@ -66,12 +86,62 @@ with tab_products:
 
 with tab_mappings:
     st.caption(
-        "Map each marketplace SKU to an internal SKU. A marketplace SKU identical to an internal SKU "
-        "is matched automatically."
+        "Map each marketplace SKU to an internal SKU. Edit or delete rows and click Save, or bulk upload. "
+        "A marketplace SKU identical to an internal SKU is matched automatically."
     )
     mappings = call(api().get, "/sku-mappings", merchant_id=merchant_id()) or []
-    if mappings:
-        st.dataframe(rows_frame(mappings).drop("mapping_id"), hide_index=True, width="stretch")
+    original_map_by_key = {(m["channel"], m["channel_sku"]): m["mapping_id"] for m in mappings}
+    product_skus = [p["internal_sku"] for p in products]
+    map_base = (
+        rows_frame(mappings).select("channel", "channel_sku", "internal_sku")
+        if mappings
+        else pl.DataFrame(schema={"channel": pl.Utf8, "channel_sku": pl.Utf8, "internal_sku": pl.Utf8})
+    )
+    edited_maps = st.data_editor(
+        map_base.to_pandas(),
+        num_rows="dynamic",
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "channel": st.column_config.SelectboxColumn("Channel", options=CHANNELS, required=True),
+            "channel_sku": st.column_config.TextColumn("Channel SKU", required=True),
+            "internal_sku": (
+                st.column_config.SelectboxColumn("Internal SKU", options=product_skus, required=True)
+                if product_skus
+                else st.column_config.TextColumn("Internal SKU", required=True)
+            ),
+        },
+        key="mappings_editor",
+    )
+    if st.button("Save mappings", type="primary"):
+        map_rows = [
+            {
+                "channel": str(r["channel"]).strip().upper(),
+                "channel_sku": str(r["channel_sku"]).strip(),
+                "internal_sku": str(r["internal_sku"]).strip(),
+            }
+            for r in edited_maps.to_dict("records")
+            if r.get("channel")
+            and str(r["channel"]).strip()
+            and r.get("channel_sku")
+            and str(r["channel_sku"]).strip()
+            and r.get("internal_sku")
+            and str(r["internal_sku"]).strip()
+        ]
+        kept_keys = {(r["channel"], r["channel_sku"]) for r in map_rows}
+        removed_ids = [mid for key, mid in original_map_by_key.items() if key not in kept_keys]
+        ok = True
+        for mid in removed_ids:
+            if call(api().delete, f"/sku-mappings/{mid}", merchant_id=merchant_id()) is None:
+                ok = False
+        if ok and map_rows:
+            ok = (
+                call(api().post, "/sku-mappings", params={"merchant_id": merchant_id()}, json=map_rows)
+                is not None
+            )
+        if ok:
+            st.success(f"Saved {len(map_rows)} mapping(s), deleted {len(removed_ids)}.")
+            st.rerun()
     up = st.file_uploader(
         "Bulk upload (columns: Channel, Channel SKU, Internal SKU)",
         type=["csv", "xlsx"],
@@ -89,20 +159,12 @@ with tab_mappings:
 
 with tab_unmapped:
     st.caption("Order lines whose SKU matched no product. After mapping them, run reconciliation again.")
-    exc = call(api().get, "/exceptions", merchant_id=merchant_id(), status=["UNMAPPED_SKU"], limit=5000)
-    rows = (exc or {}).get("rows", [])
-    if not rows:
+    unmapped_rows = call(api().get, "/margins/unmapped-skus", merchant_id=merchant_id()) or []
+    if not unmapped_rows:
         st.success("Every reconciled order line is mapped.")
     else:
-        unmapped = (
-            rows_frame(rows)
-            .group_by("channel", "internal_sku")
-            .agg(pl.len().alias("lines"), pl.col("gross_revenue").sum().alias("revenue"))
-            .rename({"internal_sku": "channel_sku"})
-            .sort("revenue", descending=True)
-        )
+        unmapped = rows_frame(unmapped_rows).select("channel", "channel_sku", "lines", "revenue")
         st.dataframe(unmapped, hide_index=True, width="stretch")
-        product_skus = [p["internal_sku"] for p in products]
         with st.form("quick_map"):
             choice = st.selectbox(
                 "Marketplace SKU",

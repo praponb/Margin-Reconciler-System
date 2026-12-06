@@ -18,10 +18,12 @@ MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 def make_engine(url: str) -> Engine:
     kwargs: dict = {"future": True}
+    is_memory = False
     if url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
         if ":memory:" in url or url in ("sqlite://", "sqlite+pysqlite://"):
             kwargs["poolclass"] = StaticPool
+            is_memory = True
     engine = create_engine(url, **kwargs)
     if engine.dialect.name == "sqlite":
 
@@ -29,6 +31,9 @@ def make_engine(url: str) -> Engine:
         def _sqlite_pragmas(dbapi_conn, _record):  # noqa: ANN001
             cur = dbapi_conn.cursor()
             cur.execute("PRAGMA foreign_keys=ON")
+            cur.execute("PRAGMA busy_timeout=5000")
+            if not is_memory:
+                cur.execute("PRAGMA journal_mode=WAL")
             cur.close()
 
     return engine

@@ -202,3 +202,31 @@ def test_empty_inputs_return_empty_frame():
     out = reconcile_orders(pl.DataFrame(), pl.DataFrame(), None, None)
     assert out.height == 0
     assert set(MART_COLUMNS) <= set(out.columns)
+
+
+def test_returned_and_refunded_orders_zero_revenue_and_cogs():
+    orders = _orders(
+        ("SHOPEE", "R1", "Returned/Refunded"),
+        ("LAZADA", "R2", "คืนเงิน/คืนสินค้า"),
+    )
+    items = _items(
+        ("SHOPEE", "R1", "A", 1, 200.0, 200.0),
+        ("LAZADA", "R2", "B", 2, 100.0, 200.0),
+    )
+    sets = pl.DataFrame(
+        [
+            _settlement("SHOPEE", "R1", actual_ship=35.0, buyer_ship=0.0),
+            _settlement("LAZADA", "R2", service=6.0),
+        ]
+    )
+    df = reconcile_orders(orders, items, sets, PRODUCTS)
+    out = {r["channel_order_id"]: r for r in df.iter_rows(named=True)}
+    assert out["R1"]["reconcile_status"] == "RETURNED_REFUNDED"
+    assert out["R1"]["gross_revenue"] == 0.0
+    assert out["R1"]["total_cogs"] == 0.0
+    # Loss = packaging (5) + shipping gap (35) = -40
+    assert out["R1"]["net_profit"] == -40.0
+
+    assert out["R2"]["reconcile_status"] == "RETURNED_REFUNDED"
+    # Loss = packaging (2 * 2 = 4) + service fee (6) = -10
+    assert out["R2"]["net_profit"] == -10.0

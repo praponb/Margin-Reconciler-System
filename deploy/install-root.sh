@@ -42,12 +42,21 @@ if [[ -f "$DEPLOY/sudoers-reconciler" ]]; then
 fi
 
 # Install systemd services
-for unit in reconciler-api reconciler-web cloudflared-reconciler; do
-  install -m 644 "$DEPLOY/$unit.service" "/etc/systemd/system/$unit.service"
+for unit in reconciler-api reconciler-web cloudflared-reconciler reconciler-cron; do
+  if [[ -f "$DEPLOY/$unit.service" ]]; then
+    install -m 644 "$DEPLOY/$unit.service" "/etc/systemd/system/$unit.service"
+  fi
 done
+if [[ -f "$DEPLOY/reconciler-cron.timer" ]]; then
+  install -m 644 "$DEPLOY/reconciler-cron.timer" "/etc/systemd/system/reconciler-cron.timer"
+fi
 systemctl daemon-reload
 systemctl enable --now reconciler-api reconciler-web cloudflared-reconciler
 systemctl restart reconciler-api reconciler-web cloudflared-reconciler
+if [[ "${1:-}" == "--enable-timer" ]]; then
+  systemctl enable --now reconciler-cron.timer
+  echo "Enabled reconciler-cron.timer (remove user crontab via './deploy/remote.sh cron uninstall' to avoid duplicate runs)."
+fi
 sleep 3
 systemctl is-active reconciler-api reconciler-web cloudflared-reconciler
 echo "Done."

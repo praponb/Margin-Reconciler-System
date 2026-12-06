@@ -87,6 +87,7 @@ def test_reconcile_end_to_end_and_rerun_is_stable(session):
     assert first.rows == 11
     assert first.status_counts == {
         "UNMAPPED_SKU": 1,
+        "RETURNED_REFUNDED": 0,
         "PENDING_PAYOUT": 1,
         "LOSS_MAKING": 3,
         "SHIPPING_OVERCHARGE": 2,
@@ -142,3 +143,17 @@ def test_round_trip_frames_have_engine_schema(session):
     inputs = repo.load_engine_inputs(session, MERCHANT, None, None)
     assert inputs["orders"]["order_date"].dtype == pl.Datetime("us", "UTC")
     assert inputs["items"].height == 13
+
+
+def test_sqlite_file_engine_enables_wal_and_busy_timeout(tmp_path):
+    from sqlalchemy import text
+
+    url = f"sqlite:///{tmp_path / 'wal_test.db'}"
+    engine = make_engine(url)
+    try:
+        with engine.connect() as conn:
+            assert conn.execute(text("PRAGMA foreign_keys")).scalar() == 1
+            assert str(conn.execute(text("PRAGMA journal_mode")).scalar()).lower() == "wal"
+            assert conn.execute(text("PRAGMA busy_timeout")).scalar() == 5000
+    finally:
+        engine.dispose()
