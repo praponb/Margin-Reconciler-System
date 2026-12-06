@@ -97,20 +97,23 @@ cmd_backup() {
   ts=$(date +%Y%m%d_%H%M%S)
   local remote_backup="${REMOTE_DIR}/backups/reconciler_${ts}.db"
 
-  ssh "$HOST" bash -c "'
-    mkdir -p \"${REMOTE_DIR}/backups\"
-    if [ -f \"${REMOTE_DIR}/reconciler.db\" ]; then
-      PY_BIN=\"${REMOTE_DIR}/.venv/bin/python\"
-      [ -x \"\$PY_BIN\" ] || PY_BIN=python3
-      \"\$PY_BIN\" -c 'import sqlite3, sys; src = sqlite3.connect(sys.argv[1]); dst = sqlite3.connect(sys.argv[2]); src.backup(dst); dst.close(); src.close()' \"${REMOTE_DIR}/reconciler.db\" \"$remote_backup\"
-      echo \"Backup created (WAL-safe): $remote_backup (\$(du -h \"$remote_backup\" | cut -f1))\"
+  ssh "$HOST" bash -s -- "${REMOTE_DIR}" "$remote_backup" <<'EOF'
+    set -euo pipefail
+    REMOTE_DIR="$1"
+    remote_backup="$2"
+    mkdir -p "${REMOTE_DIR}/backups"
+    if [ -f "${REMOTE_DIR}/reconciler.db" ]; then
+      PY_BIN="${REMOTE_DIR}/.venv/bin/python"
+      [ -x "$PY_BIN" ] || PY_BIN=python3
+      "$PY_BIN" -c 'import sqlite3, sys; src = sqlite3.connect(sys.argv[1]); dst = sqlite3.connect(sys.argv[2]); src.backup(dst); dst.close(); src.close()' "${REMOTE_DIR}/reconciler.db" "$remote_backup"
+      echo "Backup created (WAL-safe): $remote_backup ($(du -h "$remote_backup" | cut -f1))"
       # Prune backups keeping the last 15
-      cd \"${REMOTE_DIR}/backups\" && ls -t reconciler_*.db | tail -n +16 | xargs -r rm -f
+      cd "${REMOTE_DIR}/backups" && ls -t reconciler_*.db | tail -n +16 | xargs -r rm -f
     else
-      echo \"Error: ${REMOTE_DIR}/reconciler.db does not exist.\" >&2
+      echo "Error: ${REMOTE_DIR}/reconciler.db does not exist." >&2
       exit 1
     fi
-  '"
+EOF
   log_ok "Remote backup created: reconciler_${ts}.db"
 
   if [ "$download" = "download" ] || [ "$download" = "--download" ]; then
