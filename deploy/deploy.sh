@@ -187,19 +187,22 @@ main() {
     BACKUP_TS=$(date +%Y%m%d_%H%M%S)
     REMOTE_BACKUP="${REMOTE_DIR}/backups/reconciler_${BACKUP_TS}.db"
     log_info "Backing up remote database before release..."
-    ssh "$HOST" bash -c "'
-      mkdir -p \"${REMOTE_DIR}/backups\"
-      if [ -f \"${REMOTE_DIR}/reconciler.db\" ]; then
-        PY_BIN=\"${REMOTE_DIR}/.venv/bin/python\"
-        [ -x \"\$PY_BIN\" ] || PY_BIN=python3
-        \"\$PY_BIN\" -c 'import sqlite3, sys; src = sqlite3.connect(sys.argv[1]); dst = sqlite3.connect(sys.argv[2]); src.backup(dst); dst.close(); src.close()' \"${REMOTE_DIR}/reconciler.db\" \"${REMOTE_BACKUP}\"
-        echo \"Backup created (WAL-safe): ${REMOTE_BACKUP} (\$(du -h \"${REMOTE_BACKUP}\" | cut -f1))\"
+    ssh "$HOST" bash -s -- "${REMOTE_DIR}" "${REMOTE_BACKUP}" <<'EOF'
+      set -euo pipefail
+      REMOTE_DIR="$1"
+      REMOTE_BACKUP="$2"
+      mkdir -p "${REMOTE_DIR}/backups"
+      if [ -f "${REMOTE_DIR}/reconciler.db" ]; then
+        PY_BIN="${REMOTE_DIR}/.venv/bin/python"
+        [ -x "$PY_BIN" ] || PY_BIN=python3
+        "$PY_BIN" -c 'import sqlite3, sys; src = sqlite3.connect(sys.argv[1]); dst = sqlite3.connect(sys.argv[2]); src.backup(dst); dst.close(); src.close()' "${REMOTE_DIR}/reconciler.db" "${REMOTE_BACKUP}"
+        echo "Backup created (WAL-safe): ${REMOTE_BACKUP} ($(du -h "${REMOTE_BACKUP}" | cut -f1))"
         # Keep latest 15 snapshots
-        cd \"${REMOTE_DIR}/backups\" && ls -t reconciler_*.db 2>/dev/null | tail -n +16 | xargs -r rm -f
+        cd "${REMOTE_DIR}/backups" && ls -t reconciler_*.db 2>/dev/null | tail -n +16 | xargs -r rm -f
       else
-        echo \"No existing reconciler.db found to back up.\"
+        echo "No existing reconciler.db found to back up."
       fi
-    '"
+EOF
     log_ok "Database snapshot verified."
   fi
 
